@@ -105,14 +105,24 @@ export default function BuildingExplorer({
                   <BuildingMap buildings={filtered} locations={geographicLocations} borough={borough} />
                 </Suspense>
               )}
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#e3e9e5] px-4 py-3 text-xs">
-                <span className="font-semibold">Score</span>
-                <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#176b4d]"/>High ≥80</span>
-                <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#d49b2a]"/>Medium 50–79</span>
-                <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#b42318]"/>Low &lt;50</span>
-                <span><i className="building-map-legend-bin mr-1 inline-block"/>Building centroid</span>
-                <span><i className="building-map-legend-bbl mr-1 inline-block"/>Approximate tax lot</span>
-                <span className="text-[#748078]">Click clustered markers to zoom in</span>
+              <div className="space-y-2 border-t border-[#e3e9e5] px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <span><strong>Individual marker color: Decarbonization score</strong></span>
+                  <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#176b4d]"/>Green: ≥ 80</span>
+                  <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#d49b2a]"/>Yellow: 50 ≤ score &lt; 80</span>
+                  <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#b42318]"/>Red: &lt; 50</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <span className="inline-flex items-center gap-1"><strong>Cluster color:</strong><span>average score of unique properties (same thresholds)</span></span>
+                  <span><strong>Number:</strong> unique properties</span>
+                  <span><strong>Circle size:</strong> geographic marker count</span>
+                  <span><i className="building-map-legend-bin mr-1 inline-block"/>Building centroid</span>
+                  <span><i className="building-map-legend-bbl mr-1 inline-block"/>Approximate tax-lot location</span>
+                  <span className="text-[#748078]">Click a cluster to zoom in</span>
+                </div>
+                <p className="text-[#748078]">
+                  A property with multiple geographic locations may appear in more than one cluster; do not sum cluster counts for citywide property totals.
+                </p>
               </div>
             </div>
           ) : (

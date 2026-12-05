@@ -1,12 +1,14 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import L from 'leaflet'
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
 import MarkerClusterGroup from 'react-leaflet-cluster'
 import type { Building, GeographicLocation } from '../types/building'
+import { clusterColorForAverageScore, summarizeClusterMarkers, type ClusterMarkerMetadata } from '../utils/clusterSummary'
 import { formatCurrency, formatNumber, formatScore, getBuildingAddress } from '../utils/calculations'
 
 const markerIcons = new Map<string, L.DivIcon>()
+const markerRefs = new WeakMap<Building, (marker: L.Marker | null) => void>()
 const BOROUGH_NAMES: Record<string, string> = {
   '1': 'Manhattan',
   '2': 'Bronx',
@@ -29,9 +31,77 @@ const getMarkerIcon = (source: 'building' | 'tax-lot', priority: string): L.DivI
   return icon
 }
 
+const getMarkerRef = (building: Building): ((marker: L.Marker | null) => void) => {
+  const cached = markerRefs.get(building)
+  if (cached) return cached
+  const ref = (marker: L.Marker | null) => {
+    if (!marker) return
+    const propertyMarker = marker as PropertyMarker
+    propertyMarker.options.propertyId = building.propertyId
+    propertyMarker.options.propertyScore = building.score
+  }
+  markerRefs.set(building, ref)
+  return ref
+}
+
 const boroughForLocation = (location: GeographicLocation): string | null => {
   const boroughCode = location.bbl?.[0] || location.bin?.[0]
   return BOROUGH_NAMES[boroughCode ?? ''] ?? null
+}
+
+type PropertyMarker = L.Marker & { options: L.MarkerOptions & ClusterMarkerMetadata }
+type MarkerCluster = {
+  getChildCount: () => number
+  getAllChildMarkers: () => L.Marker[]
+}
+type RefreshableClusterGroup = L.LayerGroup & { refreshClusters: () => void }
+type CachedClusterIcon = {
+  revision: number
+  markerCount: number
+  icon: L.DivIcon
+}
+type ClusterIconState = {
+  group: RefreshableClusterGroup | null
+  revision: number
+  refreshing: boolean
+  refreshTimer: number | null
+  icons: WeakMap<object, CachedClusterIcon>
+  updateRevision: () => void
+}
+
+const createClusterIcon = (cluster: MarkerCluster, state: ClusterIconState): L.DivIcon => {
+  const markerCount = cluster.getChildCount()
+  const cached = state.icons.get(cluster)
+  if (cached && (cached.revision !== state.revision || cached.markerCount !== markerCount) && !state.refreshing) {
+    if (state.refreshTimer === null) {
+      state.refreshTimer = window.setTimeout(() => {
+        state.refreshTimer = null
+        if (!state.group) return
+        state.refreshing = true
+        try {
+          state.group.refreshClusters()
+        } finally {
+          state.refreshing = false
+        }
+      }, 100)
+    }
+    return cached.icon
+  }
+  if (cached && cached.revision === state.revision && cached.markerCount === markerCount) {
+    return cached.icon
+  }
+
+  const summary = summarizeClusterMarkers(cluster.getAllChildMarkers() as PropertyMarker[])
+  const size = Math.min(52, Math.max(40, Math.round(40 + Math.log10(markerCount) * 3)))
+  const count = summary.uniquePropertyCount.toLocaleString('en-US')
+  const icon = L.divIcon({
+    className: 'property-cluster-icon',
+    html: `<span class="property-cluster-circle" style="width:${size}px;height:${size}px;background-color:${clusterColorForAverageScore(summary.averageScore)}">${count}</span>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  })
+  state.icons.set(cluster, { revision: state.revision, markerCount, icon })
+  return icon
 }
 
 function FitMapToLocations({ positions }: { positions: L.LatLngExpression[] }) {
@@ -54,6 +124,38 @@ export default function BuildingMap({
   locations: GeographicLocation[]
   borough: string
 }) {
+  const clusterIconState = useMemo<ClusterIconState>(() => {
+    const state: ClusterIconState = {
+      group: null,
+      revision: 0,
+      refreshing: false,
+      refreshTimer: null,
+      icons: new WeakMap(),
+      updateRevision: () => {},
+    }
+    state.updateRevision = () => { state.revision += 1 }
+    return state
+  }, [])
+  const clusterGroupRef = useCallback((group: L.LayerGroup | null) => {
+    if (clusterIconState.group) {
+      clusterIconState.group.off('layeradd', clusterIconState.updateRevision)
+      clusterIconState.group.off('layerremove', clusterIconState.updateRevision)
+    }
+    if (clusterIconState.refreshTimer !== null) {
+      window.clearTimeout(clusterIconState.refreshTimer)
+      clusterIconState.refreshTimer = null
+    }
+    clusterIconState.group = group as RefreshableClusterGroup | null
+    if (clusterIconState.group) {
+      clusterIconState.group.on('layeradd', clusterIconState.updateRevision)
+      clusterIconState.group.on('layerremove', clusterIconState.updateRevision)
+    }
+  }, [clusterIconState])
+  const createIcon = useCallback(
+    (cluster: MarkerCluster) => createClusterIcon(cluster, clusterIconState),
+    [clusterIconState],
+  )
+
   const locationsByProperty = useMemo(() => {
     const grouped = new Map<string, GeographicLocation[]>()
     locations.forEach(location => {
@@ -103,7 +205,14 @@ export default function BuildingMap({
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <FitMapToLocations positions={positions} />
-      <MarkerClusterGroup chunkedLoading maxClusterRadius={45} showCoverageOnHover={false} spiderfyOnMaxZoom>
+      <MarkerClusterGroup
+        chunkedLoading
+        maxClusterRadius={45}
+        showCoverageOnHover={false}
+        spiderfyOnMaxZoom
+        iconCreateFunction={createIcon}
+        ref={clusterGroupRef}
+      >
         {markers.map(({ building, location }, index) => {
           const markerSource = location.matchType === 'BBL_fallback' ? 'tax-lot' : 'building'
           const priority = building.priority?.toLowerCase() ?? 'unknown'
@@ -121,6 +230,7 @@ export default function BuildingMap({
           return (
             <Marker
               key={markerKey}
+              ref={getMarkerRef(building)}
               position={[location.latitude!, location.longitude!]}
               icon={getMarkerIcon(markerSource, priority)}
               title={`${getBuildingAddress(building)} · ${location.matchType}`}

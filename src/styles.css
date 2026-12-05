@@ -19,5 +19,7 @@ button { cursor: pointer; }
 .geographic-marker--medium { background: #d49b2a; }
 .geographic-marker--low { background: #b42318; }
 .geographic-marker--unknown { background: #667085; }
+.property-cluster-icon { background: transparent; border: 0; }
+.property-cluster-circle { display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 2px solid white; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.45); color: white; font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; }
 .building-map-legend-bin { width: 9px; height: 9px; border-radius: 50%; background: #667085; }
 .building-map-legend-bbl { width: 8px; height: 8px; border-radius: 1px; background: #667085; transform: rotate(45deg); }
