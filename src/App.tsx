@@ -7,9 +7,11 @@ import BuildingProfile from './pages/BuildingProfile'
 import Prioritization from './pages/Prioritization'
 import InvestmentScenarios from './pages/InvestmentScenarios'
 import { loadBuildings } from './services/buildingService'
+import { loadGeographicLocations } from './services/geographicService'
 import { loadOverlapAudit } from './services/overlapService'
 import type { Building } from './types/building'
 import type { OverlapAudit } from './types/overlap'
+import { buildPropertyBinMapping } from './utils/geography'
 
 export default function App() {
   const [buildings, setBuildings] = useState<Building[]>([])
@@ -18,6 +20,9 @@ export default function App() {
   const [overlapAudit, setOverlapAudit] = useState<OverlapAudit | null>(null)
   const [overlapAuditLoading, setOverlapAuditLoading] = useState(true)
   const [overlapAuditError, setOverlapAuditError] = useState<string | null>(null)
+  const [geographicLocations, setGeographicLocations] = useState<Awaited<ReturnType<typeof loadGeographicLocations>>>([])
+  const [geographicLoading, setGeographicLoading] = useState(true)
+  const [geographicError, setGeographicError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -29,17 +34,26 @@ export default function App() {
       .then(data => { if (active) setOverlapAudit(data) })
       .catch(e => { if (active) setOverlapAuditError(e instanceof Error ? e.message : 'Unable to load overlap audit') })
       .finally(() => { if (active) setOverlapAuditLoading(false) })
+    loadGeographicLocations()
+      .then(data => { if (active) setGeographicLocations(data) })
+      .catch(e => { if (active) setGeographicError(e instanceof Error ? e.message : 'Unable to load geographic data') })
+      .finally(() => { if (active) setGeographicLoading(false) })
     return () => { active = false }
   }, [])
 
+  const propertyBins = useMemo(() => buildPropertyBinMapping(geographicLocations), [geographicLocations])
   const context = useMemo(() => ({
     buildings,
     loading,
     error,
+    geographicLocations,
+    geographicLoading,
+    geographicError,
+    propertyBins,
     overlapAudit,
     overlapAuditLoading,
     overlapAuditError,
-  }), [buildings, loading, error, overlapAudit, overlapAuditLoading, overlapAuditError])
+  }), [buildings, loading, error, geographicLocations, geographicLoading, geographicError, propertyBins, overlapAudit, overlapAuditLoading, overlapAuditError])
   return (
     <MainLayout>
       {loading ? (

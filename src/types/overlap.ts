@@ -14,11 +14,23 @@ export interface OverlapRelationship {
   childEmissionsSaved: number | null
 }
 
+export interface OverlapGroup {
+  auditGroupId: string
+  confidence: AuditConfidence
+  propertyIds: string[]
+  potentialDuplicateSavings: number | null
+  potentialDuplicateAshpCost: number | null
+  potentialDuplicateGshpCost: number | null
+}
+
 export interface OverlapAudit {
   isComplete: boolean
   relationships: OverlapRelationship[]
+  groups: OverlapGroup[]
   relationshipsByPropertyId: ReadonlyMap<string, OverlapRelationship[]>
   auditedDatasetEmissionsTco2e: number | null
+  auditedDatasetAshpCost: number | null
+  auditedDatasetGshpCost: number | null
   screeningExposureTco2e: number | null
   genericBinReviewRecordCount: number | null
   warnings: string[]

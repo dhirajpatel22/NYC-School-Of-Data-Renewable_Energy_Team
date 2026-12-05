@@ -143,9 +143,9 @@ export default function BuildingMap({
                     </div>
                   )}
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-                    <dt className="text-[#748078]">Score</dt><dd className="font-semibold">{formatScore(building.score)}</dd>
-                    <dt className="text-[#748078]">Est. annual savings</dt><dd>{building.emissionsSaved === null ? 'Unavailable' : `${formatNumber(building.emissionsSaved, 1)} tCO₂e`}</dd>
-                    <dt className="text-[#748078]">Est. net cost</dt><dd>{formatCurrency(building.netCost)}</dd>
+                    <dt className="text-[#748078]">Property-level score</dt><dd className="font-semibold">{formatScore(building.score)}</dd>
+                    <dt className="text-[#748078]">Property-level annual savings</dt><dd>{building.emissionsSaved === null ? 'Unavailable' : `${formatNumber(building.emissionsSaved, 1)} tCO₂e`}</dd>
+                    <dt className="text-[#748078]">Property-level ASHP net cost</dt><dd>{formatCurrency(building.netCost)}</dd>
                     <dt className="text-[#748078]">Match</dt><dd>{location.matchType === 'BBL_fallback' ? 'BBL fallback' : 'Building BIN'}{location.matchStatus === 'ambiguous' ? ' · ambiguous source match' : ''}</dd>
                   </dl>
                   {location.matchType === 'BBL_fallback' && (
@@ -153,6 +153,9 @@ export default function BuildingMap({
                       Approximate tax-lot location; this marker does not identify an exact building location.
                     </p>
                   )}
+                  <p className="border-t border-[#e3e9e5] pt-2 text-xs text-[#748078]">
+                    These metrics belong to property ID {building.propertyId}; they are not per-marker values and are counted once in aggregate statistics.
+                  </p>
                 </div>
               </Popup>
             </Marker>

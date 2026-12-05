@@ -13,4 +13,6 @@ Run `python3 scripts/enrich_geography.py` from the repository root. The command 
 
 All distinct valid BIN/BBL identifiers are read from the available assessment identifier columns, including semicolon-separated values. BIN footprint locations take precedence; PLUTO locations are used only when no BIN has a footprint match for that assessment. Multiple source features and multiple valid identifiers are retained as separate rows. Invalid identifiers, ambiguous source matches, and unmatched identifiers are retained with a status and blank coordinates rather than receiving an inferred location.
 
+`property_id` remains the analysis unit. Consumers build property-to-BIN associations only from rows whose `match_type` is `BIN`; a `BBL_fallback` row is a tax-lot location and does not establish a BIN association, even if its `BIN` field carries the assessment's other BIN identifiers. Multiple geographic rows may represent one property and must not multiply its emissions, savings, or cost metrics.
+
 The output includes the requested property and match fields plus available source attributes for map popups. `match_type` is `BIN`, `BBL_fallback`, or `none`; `match_status` is `matched`, `ambiguous`, `unmatched`, or `invalid_identifier`. The script prints coverage, coordinate extent, duplicate, and one-to-many diagnostics as JSON.

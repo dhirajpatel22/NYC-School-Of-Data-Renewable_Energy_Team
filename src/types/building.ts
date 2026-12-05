@@ -36,6 +36,7 @@ export interface Building {
   currentEmissions: number | null
   energyUse: number | null
   netCost: number | null
+  gshpNetCost: number | null
   netCostPerSqft: number | null
   costConfidence: string | null
   feasibilityTier: string | null
@@ -50,4 +51,13 @@ export interface Building {
     heatingFuel: string | null
   }
   raw: Record<string, unknown>
+}
+
+export type PropertyBinMapping = ReadonlyMap<string, readonly string[]>
+
+export interface GeographicContextProps {
+  geographicLocations: GeographicLocation[]
+  geographicLoading: boolean
+  geographicError: string | null
+  propertyBins: PropertyBinMapping
 }

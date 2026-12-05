@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, CheckCircle2, Database } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import Header from '../components/layout/Header'
-import type { Building } from '../types/building'
+import type { Building, GeographicContextProps } from '../types/building'
 import type { OverlapContextProps, OverlapRelationship } from '../types/overlap'
 import { formatCurrency, formatNumber, formatScore, getBuildingAddress, upfrontCostPerAnnualTonne } from '../utils/calculations'
 import { getRecordRelationships } from '../utils/overlap'
@@ -9,10 +9,13 @@ import OverlapStatusBadge, { AuditConfidenceBadge } from '../components/OverlapS
 
 export default function BuildingProfile({
   buildings,
+  geographicLoading,
+  geographicError,
+  propertyBins,
   overlapAudit,
   overlapAuditLoading,
   overlapAuditError,
-}: { buildings: Building[] } & OverlapContextProps) {
+}: { buildings: Building[] } & GeographicContextProps & OverlapContextProps) {
   const { id } = useParams()
   const index = buildings.findIndex(b => b.id === id)
   const building = buildings[index]
@@ -21,6 +24,7 @@ export default function BuildingProfile({
   const previous = buildings[index - 1]
   const next = buildings[index + 1]
   const costPerAnnualTonne = upfrontCostPerAnnualTonne(building.netCost, building.emissionsSaved)
+  const associatedBins = propertyBins.get(building.propertyId) ?? []
   const buildingById = new Map(buildings.map(record => [record.propertyId, record]))
   const overlapRelationships = overlapAudit ? getRecordRelationships(overlapAudit, building.propertyId) : []
   const renderAssessmentLink = (propertyId: string, propertyName: string | null) => {
@@ -33,7 +37,7 @@ export default function BuildingProfile({
 
   return (
     <>
-      <Header title={getBuildingAddress(building)} description={`${building.borough || 'Borough unavailable'} · BIN ${building.bin || 'Unavailable'} · BBL ${building.bbl || 'Unavailable'}`} actions={<Link to="/explorer" className="flex items-center gap-2 rounded-lg border border-[#dfe6e1] bg-white px-3 py-2 text-sm font-semibold"><ArrowLeft size={15}/>Explorer</Link>} />
+      <Header title={getBuildingAddress(building)} description={`${building.borough || 'Borough unavailable'} · ${geographicLoading ? 'BIN associations loading' : geographicError ? 'BIN associations unavailable' : `${associatedBins.length} BIN${associatedBins.length === 1 ? '' : 's'}`} · BBL ${building.bbl || 'Unavailable'}`} actions={<Link to="/explorer" className="flex items-center gap-2 rounded-lg border border-[#dfe6e1] bg-white px-3 py-2 text-sm font-semibold"><ArrowLeft size={15}/>Explorer</Link>} />
       <div className="space-y-5 p-5 lg:p-8">
         <div className="grid gap-5 xl:grid-cols-3">
           <div className="card p-5 xl:col-span-2">
@@ -48,10 +52,19 @@ export default function BuildingProfile({
           </div>
         </div>
         <section className="card p-5">
+          <h2 className="font-bold">Property reporting scope and identifiers</h2>
+          <p className="mt-1 text-xs leading-5 text-[#748078]">Property ID is the primary assessment and metric unit. Savings and modeled costs are not divided among BINs and are not multiplied by map markers. BIN-based geographic matches provide associated BINs; BBL fallback locations do not establish BIN associations.</p>
+          {geographicError && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Associated BINs could not be loaded: {geographicError}</p>}
+          <div className="mt-4">
+            <div className="text-xs text-[#748078]">BIN associations from BIN-based geographic rows</div>
+            <div className="mt-1 text-sm font-semibold">{geographicLoading ? 'Loading…' : geographicError ? 'Unavailable' : associatedBins.length ? associatedBins.join(', ') : 'No valid BIN association in the loaded lookup'}</div>
+          </div>
+        </section>
+        <section className="card p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-bold">Potential parent-child overlap</h2>
-              <p className="mt-1 text-xs text-[#748078]">Audit links are assessment relationships, not definitive duplicate findings.</p>
+              <p className="mt-1 text-xs text-[#748078]">Audit links screen for reporting-scope overlap. They do not independently verify duplicate emissions or conflicting electrification projects.</p>
             </div>
             <OverlapStatusBadge propertyId={building.propertyId} audit={overlapAudit} loading={overlapAuditLoading}/>
           </div>

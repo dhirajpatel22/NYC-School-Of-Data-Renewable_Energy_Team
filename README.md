@@ -58,9 +58,11 @@ To be updated as analysis progresses.
 
 ## Assessment records and overlap audit
 
-The dashboard dataset contains property-ID assessments; a property ID does not necessarily represent one unique physical building. The overlap audit links candidate parent and child assessments for review, but its confidence labels are not external verification or automatic deduplication. Repeated BINs or BBLs alone are not proof of duplication.
+`property_id` is the primary assessment and metric unit. A property may contain multiple BINs; the separate geographic lookup preserves those one-to-many locations without allocating property-level emissions or costs to individual BINs. The dashboard counts distinct valid BINs as **BIN-identified buildings**, a proxy rather than an authoritative physical-building inventory. BBL fallback locations do not establish BIN associations.
 
-The frontend loads the audit files in `audit/` separately from the scored CSV. Its conservative overlap-screened emissions estimate is an audit-derived screening calculation, not corrected emissions or a verified building-level total. The original scored records, scoring methodology, emissions values, costs, and scenario selection remain unchanged.
+The audit files in `audit/` link candidate parent and child reporting records with `confirmed`, `likely`, and `uncertain` confidence labels. These are heuristic screening classifications, not external verification of reporting lineage or electrification project scopes. Shared BINs or BBLs alone do not prove overlap. The Overview uses property-disjoint confirmed-only adjustments as its primary aggregate estimates and retains original, unadjusted totals for reference. Likely and uncertain relationships remain in the audit data but do not adjust totals or screen selections.
+
+Prioritization and budget scenarios use pairwise confirmed-only screening, excluding only explicitly linked pairs rather than every property in a connected group. Confirmed reporting-overlap relationships are screening proxies to reduce potential double-counting, not independently verified electrification project conflicts. The original score formula and full property ranking remain unchanged; prioritization labels retained and excluded records.
 
 
 ## Team

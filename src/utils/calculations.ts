@@ -27,6 +27,17 @@ export const sum = (values: Array<number | null | undefined>): number | null => 
   return valid.length ? valid.reduce((total, value) => total + value, 0) : null
 }
 
+export const sumUniquePropertyMetric = (
+  buildings: Building[],
+  metric: (building: Building) => number | null,
+): number | null => {
+  const valuesByProperty = new Map<string, number | null>()
+  for (const building of buildings) {
+    if (!valuesByProperty.has(building.propertyId)) valuesByProperty.set(building.propertyId, metric(building))
+  }
+  return sum([...valuesByProperty.values()])
+}
+
 export const boroughFromBbl = (bbl: string | null): string | null => {
   if (!bbl) return null
   const digit = bbl.replace(/[^0-9]/g, '')[0]

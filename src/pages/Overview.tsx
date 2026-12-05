@@ -1,46 +1,73 @@
-import { AlertCircle, ArrowRight, Building2, DollarSign, Leaf, TrendingUp } from 'lucide-react'
+import { AlertCircle, ArrowRight, Building2, DollarSign, Leaf } from 'lucide-react'
 import { BarChart, Bar, CartesianGrid, ResponsiveContainer, ScatterChart, Scatter, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link } from 'react-router-dom'
 import Header from '../components/layout/Header'
-import type { Building } from '../types/building'
+import type { Building, GeographicContextProps } from '../types/building'
 import type { OverlapAudit, OverlapContextProps } from '../types/overlap'
-import { average, countObserved, formatCompact, formatCurrency, formatNumber, formatScore, getBuildingAddress, sum } from '../utils/calculations'
-import { getHighestRecordConfidence, getRecordRelationships } from '../utils/overlap'
+import { average, countObserved, formatCompact, formatCurrency, formatNumber, formatScore, getBuildingAddress, sumUniquePropertyMetric } from '../utils/calculations'
+import { getHighestRecordConfidence, getDisjointOverlapAdjustment, getDisjointPropertyMetricExposure, getRecordRelationships } from '../utils/overlap'
+import { uniqueBinIds } from '../utils/geography'
 
 export default function Overview({
   buildings,
+  geographicLoading,
+  geographicError,
+  propertyBins,
   overlapAudit,
   overlapAuditLoading,
   overlapAuditError,
-}: { buildings: Building[] } & OverlapContextProps) {
+}: { buildings: Building[] } & GeographicContextProps & OverlapContextProps) {
   const avgScore = average(buildings.map(b => b.score))
   const scoreCount = countObserved(buildings.map(b => b.score))
   const highCount = buildings.filter(b => b.priority === 'High').length
-  const emissions = sum(buildings.map(b => b.emissionsSaved))
+  const emissions = sumUniquePropertyMetric(buildings, b => b.emissionsSaved)
   const emissionsCount = countObserved(buildings.map(b => b.emissionsSaved))
-  const investment = sum(buildings.map(b => b.netCost))
+  const currentHeatingEmissions = sumUniquePropertyMetric(buildings, b => b.currentEmissions)
+  const investment = sumUniquePropertyMetric(buildings, b => b.netCost)
   const investmentCount = countObserved(buildings.map(b => b.netCost))
+  const gshpInvestment = sumUniquePropertyMetric(buildings, b => b.gshpNetCost)
   const propertyIds = new Set(buildings.map(building => building.propertyId))
+  const binIds = uniqueBinIds(propertyBins)
+  const propertiesWithoutBins = [...propertyIds].filter(propertyId => (propertyBins.get(propertyId)?.length ?? 0) === 0).length
   const overlapRecordCounts = overlapAudit ? countOverlapRecords(propertyIds, overlapAudit) : null
   const auditBaselineMatches = overlapAudit?.auditedDatasetEmissionsTco2e !== null &&
     overlapAudit?.auditedDatasetEmissionsTco2e !== undefined &&
     emissions !== null &&
-    Math.abs(emissions - overlapAudit.auditedDatasetEmissionsTco2e) <= 0.02
-  const screeningEstimate = auditBaselineMatches && overlapAudit?.isComplete && emissions !== null && overlapAudit.screeningExposureTco2e !== null
-    ? emissions - overlapAudit.screeningExposureTco2e
+    Math.abs(emissions - overlapAudit.auditedDatasetEmissionsTco2e) <= 0.02 &&
+    overlapAudit.auditedDatasetAshpCost !== null &&
+    investment !== null &&
+    Math.abs(investment - overlapAudit.auditedDatasetAshpCost) <= 0.02 &&
+    overlapAudit.auditedDatasetGshpCost !== null &&
+    gshpInvestment !== null &&
+    Math.abs(gshpInvestment - overlapAudit.auditedDatasetGshpCost) <= 0.02
+  const confirmedAdjustment = overlapAudit?.isComplete ? getDisjointOverlapAdjustment(overlapAudit.groups) : null
+  const propertyCurrentEmissions = new Map(buildings.map(building => [building.propertyId, building.currentEmissions]))
+  const confirmedCurrentEmissionExposure = overlapAudit?.isComplete
+    ? getDisjointPropertyMetricExposure(overlapAudit.groups, propertyCurrentEmissions)
+    : null
+  const canAdjust = Boolean(overlapAudit?.isComplete && auditBaselineMatches)
+  const confirmedTotals = canAdjust && confirmedAdjustment
+    ? {
+      currentEmissions: currentHeatingEmissions !== null && confirmedCurrentEmissionExposure !== null
+        ? currentHeatingEmissions - confirmedCurrentEmissionExposure
+        : null,
+        savings: emissions !== null && confirmedAdjustment.savings !== null ? emissions - confirmedAdjustment.savings : null,
+        ashpCost: investment !== null && confirmedAdjustment.ashpCost !== null ? investment - confirmedAdjustment.ashpCost : null,
+        gshpCost: gshpInvestment !== null && confirmedAdjustment.gshpCost !== null ? gshpInvestment - confirmedAdjustment.gshpCost : null,
+      }
     : null
   const kpis = [
-    { label: 'Buildings analyzed', value: formatNumber(buildings.length), icon: Building2 },
-    { label: 'Average score', value: avgScore === null ? 'Unavailable' : `${formatScore(avgScore)} / 100`, detail: `${scoreCount.toLocaleString()} of ${buildings.length.toLocaleString()} buildings with scores`, icon: TrendingUp },
-    { label: 'High-priority', value: formatNumber(highCount), icon: Leaf },
-    { label: 'Estimated emissions reduction', value: `${formatCompact(emissions)} tCO₂e/yr`, detail: `Based on ${emissionsCount.toLocaleString()} records with annual savings data`, icon: Leaf },
+    { label: 'Assessed properties', value: formatNumber(propertyIds.size), icon: Building2 },
+    { label: 'BIN-identified buildings', value: geographicLoading || geographicError ? 'Unavailable' : formatNumber(binIds.size), detail: 'Distinct valid BINs from BIN-based geographic rows; proxy count', icon: Building2 },
+    { label: 'High-priority properties', value: formatNumber(highCount), icon: Leaf },
+    { label: 'Potential annual savings · confirmed-only', value: confirmedTotals ? `${formatCompact(confirmedTotals.savings)} tCO₂e/yr` : 'Unavailable', detail: confirmedTotals ? `Screened across ${emissionsCount.toLocaleString()} assessed properties` : 'Unavailable until the overlap audit and baseline are validated', icon: Leaf },
   ]
   const boroughs = ['Manhattan','Bronx','Brooklyn','Queens','Staten Island'].map(name => ({
     name,
     count: buildings.filter(b => b.borough === name).length,
     average: average(buildings.filter(b => b.borough === name).map(b => b.score)),
     scoreCount: countObserved(buildings.filter(b => b.borough === name).map(b => b.score)),
-    emissions: sum(buildings.filter(b => b.borough === name).map(b => b.emissionsSaved)),
+    emissions: sumUniquePropertyMetric(buildings.filter(b => b.borough === name), b => b.emissionsSaved),
     emissionsCount: countObserved(buildings.filter(b => b.borough === name).map(b => b.emissionsSaved)),
   }))
   const priorityData = ['High','Medium','Low'].map(name => ({ name, count: buildings.filter(b => b.priority === name).length }))
@@ -49,7 +76,7 @@ export default function Overview({
 
   return (
     <>
-      <Header title="Citywide Overview" description="Building electrification opportunities across New York City" actions={
+      <Header title="Citywide Overview" description="Heat pump adoption opportunities across New York City" actions={
         <Link to="/explorer" className="rounded-lg bg-[#176b4d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#153d32]">Explore buildings</Link>
       } />
       <div className="space-y-5 p-5 lg:p-8">
@@ -62,50 +89,6 @@ export default function Overview({
             </div>
           ))}
         </div>
-        <section className="card p-5">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 shrink-0 text-[#9a6700]" size={19}/>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-bold">Parent-child overlap screening</h2>
-              <p className="mt-1 text-xs leading-5 text-[#748078]">
-                Records are property-ID assessments, not necessarily unique physical buildings. Repeated BINs or BBLs alone do not prove duplication.
-                Record counts use each property ID’s highest linked audit confidence; individual relationships keep their own classifications.
-              </p>
-            </div>
-          </div>
-          {overlapAuditError && <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Overlap audit unavailable: {overlapAuditError}. Original scored data and totals remain available; overlap statuses are not inferred.</p>}
-          {overlapAudit && !overlapAudit.isComplete && <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Audit completeness could not be verified. Unmatched records are not classified as having no identified overlap.</p>}
-          {overlapAudit && overlapAudit.warnings.map(warning => <p role="status" key={warning} className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
-          <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
-            {[
-              { label: `Confirmed overlap records${overlapAudit && !overlapAudit.isComplete ? ' (loaded)' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.confirmed ?? null) },
-              { label: `Likely overlap records${overlapAudit && !overlapAudit.isComplete ? ' (loaded)' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.likely ?? null) },
-              { label: `Possible overlap records (audit uncertain)${overlapAudit && !overlapAudit.isComplete ? ' (loaded)' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.uncertain ?? null) },
-              { label: 'No identified overlap', value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.none ?? null) },
-              { label: `Potential parent-child relationships${overlapAudit && !overlapAudit.isComplete ? ' loaded' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapAudit?.relationships.length ?? null) },
-              { label: 'Original dataset emissions', value: `${formatNumber(emissions, 2)} tCO₂e/yr` },
-              { label: 'Audit-reported overlap exposure', value: `${formatNumber(overlapAudit?.screeningExposureTco2e ?? null, 2)} tCO₂e/yr` },
-            ].map(metric => (
-              <div key={metric.label} className="rounded-lg bg-[#f8faf8] p-3">
-                <div className="text-xs leading-4 text-[#748078]">{metric.label}</div>
-                <div className="mt-2 text-sm font-bold">{metric.value}</div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-4 rounded-lg border border-[#dfe6e1] bg-[#f8faf8] p-4 text-sm">
-            <div className="font-semibold">Conservative overlap-screened estimate</div>
-            <div className="mt-1 text-lg font-bold">{screeningEstimate === null ? 'Unavailable' : `${formatNumber(screeningEstimate, 2)} tCO₂e/yr`}</div>
-            <p className="mt-1 text-xs leading-5 text-[#748078]">
-              Audit-derived screening calculation: original dataset total minus the report’s disjoint confirmed+likely overlap exposure.
-              This is not corrected emissions or a verified building-level total.
-              {screeningEstimate === null && overlapAudit && !auditBaselineMatches && ' The loaded scored-data total does not match the audit summary baseline, so no screened estimate is calculated.'}
-              {screeningEstimate === null && overlapAudit && !overlapAudit.isComplete && ' Audit completeness could not be verified, so no screened estimate is calculated.'}
-            </p>
-            {overlapAudit?.genericBinReviewRecordCount !== null && overlapAudit?.genericBinReviewRecordCount !== undefined && (
-              <p className="mt-2 text-xs text-[#748078]">The dedicated BIN 3000000 review covers {formatNumber(overlapAudit.genericBinReviewRecordCount)} records; that repeated token is not used as proof of overlap.</p>
-            )}
-          </div>
-        </section>
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
           <div className="card p-5 xl:col-span-2">
             <div className="mb-4"><h2 className="font-bold">Average score by borough</h2><p className="text-xs text-[#748078]">Existing final decarbonization score</p></div>
@@ -148,6 +131,60 @@ export default function Overview({
           </div>
         </div>
         <div className="flex items-start gap-3 rounded-lg border border-[#dfe8e2] bg-[#edf5f1] p-4 text-sm"><DollarSign className="mt-0.5 shrink-0 text-[#176b4d]" size={18}/><span><strong>Modeled investment:</strong> {formatCurrency(investment)} estimated across {investmentCount.toLocaleString()} records with cost data. Costs and emissions reductions are planning estimates, not guaranteed project outcomes.</span></div>
+        <section className="card p-5">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="mt-0.5 shrink-0 text-[#9a6700]" size={19}/>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-bold">Parent-child overlap screening</h2>
+              <p className="mt-1 text-xs leading-5 text-[#748078]">
+                Property IDs are the analytical units. BIN-identified buildings are the distinct valid BINs in BIN-based geographic matches; properties without a valid BIN: {geographicLoading ? 'Loading…' : geographicError ? 'Unavailable' : formatNumber(propertiesWithoutBins)}.
+                Confirmed reporting-overlap relationships are screening proxies to reduce potential double-counting, not independently verified electrification project conflicts. Shared BINs or BBLs alone do not create exclusions.
+              </p>
+            </div>
+          </div>
+          {overlapAuditError && <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Overlap audit unavailable: {overlapAuditError}. Original scored data and totals remain available; overlap statuses are not inferred.</p>}
+          {overlapAudit && !overlapAudit.isComplete && <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Audit completeness could not be verified. Unmatched records are not classified as having no identified overlap.</p>}
+          {overlapAudit && overlapAudit.warnings.map(warning => <p role="status" key={warning} className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{warning}</p>)}
+          {geographicError && <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">BIN-identified building counts and associated BIN details are unavailable: {geographicError}. Property-level assessment totals remain available.</p>}
+          <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+            {[
+              { label: `Confirmed audit-link records${overlapAudit && !overlapAudit.isComplete ? ' (loaded)' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.confirmed ?? null) },
+              { label: `Likely audit-link records${overlapAudit && !overlapAudit.isComplete ? ' (loaded)' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.likely ?? null) },
+              { label: `Uncertain audit-link records${overlapAudit && !overlapAudit.isComplete ? ' (loaded)' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.uncertain ?? null) },
+              { label: 'No identified overlap', value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapRecordCounts?.none ?? null) },
+              { label: `Potential parent-child relationships${overlapAudit && !overlapAudit.isComplete ? ' loaded' : ''}`, value: overlapAuditLoading ? 'Loading…' : formatNumber(overlapAudit?.relationships.length ?? null) },
+            ].map(metric => (
+              <div key={metric.label} className="rounded-lg bg-[#f8faf8] p-3">
+                <div className="text-xs leading-4 text-[#748078]">{metric.label}</div>
+                <div className="mt-2 text-sm font-bold">{metric.value}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 rounded-lg border border-[#dfe6e1] bg-[#f8faf8] p-4 text-sm">
+            <div className="font-semibold">Confirmed-only screened aggregate estimates</div>
+            <p className="mt-1 text-xs leading-5 text-[#748078]">Confirmed audit groups are made property-disjoint before adjustment, so each property exposure is subtracted at most once. Original totals are retained as a reference; likely and uncertain links remain audit information and are not used in the screen.</p>
+            {overlapAudit && !auditBaselineMatches && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">The current scored-data totals do not match one or more audit-summary baselines. Adjusted totals are withheld.</p>}
+            {overlapAudit && !overlapAudit.isComplete && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Audit completeness could not be verified. Adjusted totals are withheld; loaded relationships are not treated as a complete conflict set.</p>}
+            {!overlapAudit && !overlapAuditLoading && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Overlap adjustments are unavailable because the audit failed to load or validate.</p>}
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-xs">
+                <thead><tr className="border-b border-[#dfe6e1] text-[#748078]"><th className="py-2 pr-3">Metric</th><th className="py-2 pr-3">Confirmed-only screen</th><th className="py-2">Original unadjusted reference</th></tr></thead>
+                <tbody className="divide-y divide-[#e3e9e5]">
+                  <tr><th className="py-2 pr-3 font-medium">Potential annual savings</th><td className="py-2 pr-3">{formatNumber(confirmedTotals?.savings ?? null, 2)} tCO₂e/yr</td><td className="py-2">{formatNumber(emissions, 2)} tCO₂e/yr</td></tr>
+                  <tr><th className="py-2 pr-3 font-medium">Current heating emissions (derived screen)</th><td className="py-2 pr-3">{formatNumber(confirmedTotals?.currentEmissions ?? null, 2)} tCO₂e/yr</td><td className="py-2">{formatNumber(currentHeatingEmissions, 2)} tCO₂e/yr</td></tr>
+                  <tr><th className="py-2 pr-3 font-medium">ASHP net-cost estimate</th><td className="py-2 pr-3">{formatCurrency(confirmedTotals?.ashpCost ?? null)}</td><td className="py-2">{formatCurrency(investment)}</td></tr>
+                  <tr><th className="py-2 pr-3 font-medium">GSHP net-cost estimate</th><td className="py-2 pr-3">{formatCurrency(confirmedTotals?.gshpCost ?? null)}</td><td className="py-2">{formatCurrency(gshpInvestment)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 text-xs text-[#748078]">Confirmed disjoint groups used: {formatNumber(confirmedAdjustment?.groupCount ?? null)}. Likely and uncertain classifications remain in audit records and property profiles; they are never subtracted.</div>
+            <div className="mt-2 text-xs text-[#748078]">Current-emissions adjustment is derived from the same disjoint groups as min(parent emissions, child emissions sum); it is an estimate, not a separately audited overlap amount.</div>
+            {canAdjust && confirmedTotals?.currentEmissions === null && <p role="status" className="mt-2 text-xs text-amber-800">Current-emissions screening is unavailable because at least one group member has no current-emissions value.</p>}
+            {overlapAudit?.genericBinReviewRecordCount !== null && overlapAudit?.genericBinReviewRecordCount !== undefined && (
+              <p className="mt-2 text-xs text-[#748078]">The dedicated BIN 3000000 review covers {formatNumber(overlapAudit.genericBinReviewRecordCount)} records; that repeated token is not used as proof of overlap.</p>
+            )}
+          </div>
+        </section>
       </div>
     </>
   )

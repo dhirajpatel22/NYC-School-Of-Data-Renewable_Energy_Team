@@ -31,6 +31,7 @@ const normalizeBuilding = (row: Record<string, unknown>, index: number): Buildin
     currentEmissions: toNumber(row.current_heating_gas_emissions_tco2e),
     energyUse: toNumber(row['ll87_Total Annual Energy Use (kBtu)']),
     netCost: toNumber(row.price_ashp_net),
+    gshpNetCost: toNumber(row.price_gshp_net),
     netCostPerSqft: toNumber(row.price_ashp_net_per_sqft),
     costConfidence: cleanString(row.price_confidence),
     feasibilityTier: cleanString(row.feasibility_tier),
@@ -61,5 +62,13 @@ export const loadBuildings = async (): Promise<Building[]> => {
     const remaining = parsed.errors.length > details.length ? `; and ${parsed.errors.length - details.length} more` : ''
     throw new Error(`CSV validation failed: ${details.join('; ')}${remaining}`)
   }
-  return parsed.data.map(normalizeBuilding)
+  const buildings = parsed.data.map(normalizeBuilding)
+  const propertyIds = new Set<string>()
+  for (const building of buildings) {
+    if (propertyIds.has(building.propertyId)) {
+      throw new Error(`Scored data contains duplicate property_id ${building.propertyId}`)
+    }
+    propertyIds.add(building.propertyId)
+  }
+  return buildings
 }

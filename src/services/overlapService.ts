@@ -3,7 +3,8 @@ import childrenUrl from '../../audit/decarbonization_overlap_audit_children.csv?
 import groupsUrl from '../../audit/decarbonization_overlap_audit_groups.csv?url'
 import binReviewUrl from '../../audit/decarbonization_BIN_3000000_review.csv?url'
 import summaryUrl from '../../audit/decarbonization_overlap_audit_summary.md?url'
-import type { AuditConfidence, OverlapAudit, OverlapRelationship } from '../types/overlap'
+import type { AuditConfidence, OverlapAudit, OverlapGroup, OverlapRelationship } from '../types/overlap'
+import { getDisjointAuditSummaryAdjustment } from '../utils/overlap'
 
 type CsvRow = Record<string, string>
 
@@ -43,6 +44,12 @@ const numberValue = (row: CsvRow, column: string, label: string): number | null 
   return parsed
 }
 
+const nonnegativeNumberValue = (row: CsvRow, column: string, label: string): number | null => {
+  const parsed = numberValue(row, column, label)
+  if (parsed !== null && parsed < 0) throw new Error(`${label} has a negative ${column}`)
+  return parsed
+}
+
 const confidenceValue = (row: CsvRow, label: string): AuditConfidence => {
   const value = requiredValue(row, 'confidence', label).toLowerCase() as AuditConfidence
   if (!confidenceValues.has(value)) throw new Error(`${label} has an unsupported confidence: ${value}`)
@@ -66,18 +73,27 @@ const jsonStringArray = (row: CsvRow, column: string, label: string): string[] =
 
 const parseSummaryValues = (markdown: string): {
   datasetEmissions: number
+  datasetAshpCost: number
+  datasetGshpCost: number
   screeningExposure: number
+  screeningAshpCost: number
+  screeningGshpCost: number
   expectedGroups: number
   expectedRelationships: number
 } => {
-  const row = markdown.split(/\r?\n/).find(line => line.includes('| Emissions savings (tCO2e/year) |'))
-  if (!row) throw new Error('The overlap summary has no emissions screening row')
-  const cells = row.split('|').slice(1, -1).map(cell => cell.trim())
-  const datasetEmissions = Number(cells[1]?.replace(/,/g, ''))
-  const screeningExposure = Number(cells[2]?.replace(/,/g, ''))
-  if (!Number.isFinite(datasetEmissions) || !Number.isFinite(screeningExposure) || datasetEmissions < 0 || screeningExposure < 0) {
-    throw new Error('The overlap summary has invalid emissions values')
+  const metricValues = (label: string): number[] => {
+    const row = markdown.split(/\r?\n/).find(line => line.split('|')[1]?.trim() === label)
+    if (!row) throw new Error(`The overlap summary has no ${label} row`)
+    const cells = row.split('|').slice(1, -1).map(cell => cell.trim())
+    const values = cells.slice(1, 3).map(value => Number(value.replace(/[$,]/g, '')))
+    if (values.length !== 2 || values.some(value => !Number.isFinite(value) || value < 0)) {
+      throw new Error(`The overlap summary has invalid ${label} values`)
+    }
+    return values
   }
+  const [datasetEmissions, screeningExposure] = metricValues('Emissions savings (tCO2e/year)')
+  const [datasetAshpCost, screeningAshpCost] = metricValues('ASHP net-cost estimate ($)')
+  const [datasetGshpCost, screeningGshpCost] = metricValues('GSHP net-cost estimate ($)')
   const inventory = markdown.match(/Audit output contains ([\d,]+) candidate aggregate groups and ([\d,]+) parent-child link rows\./)
   if (!inventory) throw new Error('The overlap summary has no audit inventory counts')
   const expectedGroups = Number(inventory[1].replace(/,/g, ''))
@@ -85,7 +101,16 @@ const parseSummaryValues = (markdown: string): {
   if (!Number.isInteger(expectedGroups) || !Number.isInteger(expectedRelationships)) {
     throw new Error('The overlap summary has invalid audit inventory counts')
   }
-  return { datasetEmissions, screeningExposure, expectedGroups, expectedRelationships }
+  return {
+    datasetEmissions,
+    datasetAshpCost,
+    datasetGshpCost,
+    screeningExposure,
+    screeningAshpCost,
+    screeningGshpCost,
+    expectedGroups,
+    expectedRelationships,
+  }
 }
 
 const optionalText = async (url: string, label: string, warnings: string[]): Promise<string | null> => {
@@ -102,7 +127,16 @@ export const loadOverlapAudit = async (): Promise<OverlapAudit> => {
     fetchText(groupsUrl, 'Overlap groups audit'),
     fetchText(childrenUrl, 'Overlap child relationships audit'),
   ])
-  const groups = parseCsv(groupsText, 'Overlap groups audit', ['audit_group_id', 'confidence', 'parent_property_id', 'child_count'])
+  const groups = parseCsv(groupsText, 'Overlap groups audit', [
+    'audit_group_id',
+    'confidence',
+    'parent_property_id',
+    'child_count',
+    'child_property_ids',
+    'potential_duplicate_emissions_tco2e',
+    'potential_duplicate_ashp_cost',
+    'potential_duplicate_gshp_cost',
+  ])
   const children = parseCsv(childrenText, 'Overlap child relationships audit', [
     'audit_group_id',
     'confidence',
@@ -119,19 +153,37 @@ export const loadOverlapAudit = async (): Promise<OverlapAudit> => {
   if (groups.length === 0 || children.length === 0) throw new Error('The overlap audit contains no group or relationship records')
 
   const groupsById = new Map<string, CsvRow>()
+  const parsedGroups = new Map<string, OverlapGroup>()
   for (const group of groups) {
     const groupId = requiredValue(group, 'audit_group_id', 'Overlap groups audit')
     if (groupsById.has(groupId)) throw new Error(`The overlap groups audit repeats group ${groupId}`)
-    confidenceValue(group, `Overlap group ${groupId}`)
-    requiredValue(group, 'parent_property_id', `Overlap group ${groupId}`)
+    const confidence = confidenceValue(group, `Overlap group ${groupId}`)
+    const parentPropertyId = requiredValue(group, 'parent_property_id', `Overlap group ${groupId}`)
     const childCount = numberValue(group, 'child_count', `Overlap group ${groupId}`)
     if (childCount === null || !Number.isInteger(childCount) || childCount < 1) {
       throw new Error(`Overlap group ${groupId} has an invalid child_count`)
     }
+    const childPropertyIds = jsonStringArray(group, 'child_property_ids', `Overlap group ${groupId}`)
+    if (
+      childPropertyIds.length !== childCount ||
+      new Set(childPropertyIds).size !== childPropertyIds.length ||
+      childPropertyIds.includes(parentPropertyId)
+    ) {
+      throw new Error(`Overlap group ${groupId} has an invalid child_property_ids list`)
+    }
     groupsById.set(groupId, group)
+    parsedGroups.set(groupId, {
+      auditGroupId: groupId,
+      confidence,
+      propertyIds: [parentPropertyId, ...childPropertyIds],
+      potentialDuplicateSavings: nonnegativeNumberValue(group, 'potential_duplicate_emissions_tco2e', `Overlap group ${groupId}`),
+      potentialDuplicateAshpCost: nonnegativeNumberValue(group, 'potential_duplicate_ashp_cost', `Overlap group ${groupId}`),
+      potentialDuplicateGshpCost: nonnegativeNumberValue(group, 'potential_duplicate_gshp_cost', `Overlap group ${groupId}`),
+    })
   }
 
   const childCounts = new Map<string, number>()
+  const childrenByGroup = new Map<string, Set<string>>()
   const relationships: OverlapRelationship[] = children.map((row, index) => {
     const label = `Overlap relationship row ${index + 2}`
     const groupId = requiredValue(row, 'audit_group_id', label)
@@ -143,6 +195,12 @@ export const loadOverlapAudit = async (): Promise<OverlapAudit> => {
       throw new Error(`${label} disagrees with group ${groupId} on confidence or parent property ID`)
     }
     childCounts.set(groupId, (childCounts.get(groupId) ?? 0) + 1)
+    const groupChildren = childrenByGroup.get(groupId) ?? new Set<string>()
+    if (groupChildren.has(requiredValue(row, 'child_property_id', label))) {
+      throw new Error(`${label} duplicates a child in group ${groupId}`)
+    }
+    groupChildren.add(requiredValue(row, 'child_property_id', label))
+    childrenByGroup.set(groupId, groupChildren)
     return {
       auditGroupId: groupId,
       confidence,
@@ -162,6 +220,11 @@ export const loadOverlapAudit = async (): Promise<OverlapAudit> => {
     const expected = Number(group.child_count)
     const actual = childCounts.get(groupId) ?? 0
     if (expected !== actual) throw new Error(`Overlap group ${groupId} lists ${expected} children but has ${actual} relationship rows`)
+    const expectedChildren = new Set(parsedGroups.get(groupId)?.propertyIds.slice(1) ?? [])
+    const actualChildren = childrenByGroup.get(groupId) ?? new Set<string>()
+    if (expectedChildren.size !== actualChildren.size || [...expectedChildren].some(propertyId => !actualChildren.has(propertyId))) {
+      throw new Error(`Overlap group ${groupId} child_property_ids disagree with relationship rows`)
+    }
   }
 
   const relationshipsByPropertyId = new Map<string, OverlapRelationship[]>()
@@ -176,17 +239,34 @@ export const loadOverlapAudit = async (): Promise<OverlapAudit> => {
   const warnings: string[] = []
   let isComplete = false
   let auditedDatasetEmissionsTco2e: number | null = null
+  let auditedDatasetAshpCost: number | null = null
+  let auditedDatasetGshpCost: number | null = null
   let screeningExposureTco2e: number | null = null
   const summaryText = await optionalText(summaryUrl, 'Overlap audit summary', warnings)
   if (summaryText !== null) {
     try {
       const summaryValues = parseSummaryValues(summaryText)
       auditedDatasetEmissionsTco2e = summaryValues.datasetEmissions
+      auditedDatasetAshpCost = summaryValues.datasetAshpCost
+      auditedDatasetGshpCost = summaryValues.datasetGshpCost
       screeningExposureTco2e = summaryValues.screeningExposure
-      isComplete = groups.length === summaryValues.expectedGroups && children.length === summaryValues.expectedRelationships
-      if (!isComplete) {
+      const inventoryMatches = groups.length === summaryValues.expectedGroups && children.length === summaryValues.expectedRelationships
+      if (!inventoryMatches) {
         warnings.push(`Overlap audit is incomplete: loaded ${groups.length} groups and ${children.length} links; the summary lists ${summaryValues.expectedGroups} groups and ${summaryValues.expectedRelationships} links`)
       }
+      const combinedAdjustment = getDisjointAuditSummaryAdjustment([...parsedGroups.values()])
+      const groupExposure = combinedAdjustment.savings
+      const exposureMatches =
+        groupExposure !== null &&
+        combinedAdjustment.ashpCost !== null &&
+        combinedAdjustment.gshpCost !== null &&
+        Math.abs(groupExposure - summaryValues.screeningExposure) <= 0.02 &&
+        Math.abs(combinedAdjustment.ashpCost - summaryValues.screeningAshpCost) <= 0.02 &&
+        Math.abs(combinedAdjustment.gshpCost - summaryValues.screeningGshpCost) <= 0.02
+      if (!exposureMatches) warnings.push('Disjoint confirmed+likely group exposures do not match the overlap summary')
+      const adjustmentsComplete = combinedAdjustment.ashpCost !== null && combinedAdjustment.gshpCost !== null
+      if (!adjustmentsComplete) warnings.push('Disjoint confirmed+likely cost adjustment values are incomplete')
+      isComplete = inventoryMatches && exposureMatches && adjustmentsComplete
     } catch (error) {
       warnings.push(error instanceof Error ? error.message : 'The overlap summary is invalid')
     }
@@ -204,8 +284,11 @@ export const loadOverlapAudit = async (): Promise<OverlapAudit> => {
   return {
     isComplete,
     relationships,
+    groups: [...parsedGroups.values()],
     relationshipsByPropertyId,
     auditedDatasetEmissionsTco2e,
+    auditedDatasetAshpCost,
+    auditedDatasetGshpCost,
     screeningExposureTco2e,
     genericBinReviewRecordCount,
     warnings,
