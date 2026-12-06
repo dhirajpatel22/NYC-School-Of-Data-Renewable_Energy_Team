@@ -1,6 +1,6 @@
 import type { Building } from '../types/building'
 
-export type ScenarioStrategy = 'Maximum emissions reduction' | 'Cost efficiency' | 'Balanced'
+export type ScenarioStrategy = 'Maximum emissions reduction' | 'Cost efficiency'
 
 export interface ScenarioSelection {
   selected: Building[]
@@ -25,10 +25,7 @@ export const selectScenarioBuildings = (
     const efficiencyA = (a.emissionsSaved || 0) / a.netCost!
     const efficiencyB = (b.emissionsSaved || 0) / b.netCost!
     if (strategy === 'Maximum emissions reduction') return (b.emissionsSaved || 0) - (a.emissionsSaved || 0)
-    if (strategy === 'Cost efficiency') return efficiencyB - efficiencyA
-    const scoreA = (a.score || 0) / 100 + 0.7 * efficiencyA * 100000
-    const scoreB = (b.score || 0) / 100 + 0.7 * efficiencyB * 100000
-    return scoreB - scoreA
+    return efficiencyB - efficiencyA
   })
   const selected: Building[] = []
   const selectedIds = new Set<string>()
