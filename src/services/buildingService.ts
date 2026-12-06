@@ -50,7 +50,7 @@ const normalizeBuilding = (row: Record<string, unknown>, index: number): Buildin
 }
 
 export const loadBuildings = async (): Promise<Building[]> => {
-  const response = await fetch('/decarbonization_scores.csv')
+  const response = await fetch(`${import.meta.env.BASE_URL}decarbonization_scores.csv`)
   if (!response.ok) throw new Error(`Could not load building data (${response.status})`)
   const csv = await response.text()
   const parsed = Papa.parse<Record<string, unknown>>(csv, { header: true, skipEmptyLines: true })
