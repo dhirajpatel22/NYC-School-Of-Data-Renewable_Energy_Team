@@ -25,7 +25,7 @@ export default function Sidebar() {
         <div className="sidebar-brand flex h-[82px] items-center gap-3 border-b px-5">
           <div className="sidebar-mark"><Building2 size={21} /></div>
           <div>
-            <div className="sidebar-name text-sm font-bold leading-tight">NYC Decarbonization</div>
+            <div className="sidebar-name text-sm font-bold leading-tight">NYC Heat Pump</div>
             <div className="sidebar-caption mt-1 text-[10px] font-semibold">INTELLIGENCE</div>
           </div>
           <button className="ml-auto lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation"><X size={18} /></button>

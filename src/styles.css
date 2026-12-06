@@ -155,6 +155,7 @@ table th, table td { color: inherit; }
 }
 .recharts-tooltip-label, .recharts-tooltip-item { color: #e6edf2 !important; }
 .recharts-tooltip-item-name, .recharts-tooltip-item-separator { color: #a8b7c5 !important; }
+.recharts-tooltip-cursor { fill: rgb(56 185 130 / 10%); stroke: rgb(102 185 232 / 18%); }
 
 .leaflet-container { background: #0d1824; color: #e6edf2; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #111d2a; color: #e6edf2; }
