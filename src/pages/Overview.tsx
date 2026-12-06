@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowRight, Building2, DollarSign, Leaf } from 'lucide-react'
-import { BarChart, Bar, CartesianGrid, ResponsiveContainer, ScatterChart, Scatter, Tooltip, XAxis, YAxis } from 'recharts'
+import { BarChart, Bar, CartesianGrid, Cell, ResponsiveContainer, ScatterChart, Scatter, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link } from 'react-router-dom'
-import Header from '../components/layout/Header'
+import nycSkyline from '../assets/nyc-skyline.jpg'
 import type { Building, GeographicContextProps } from '../types/building'
 import type { OverlapAudit, OverlapContextProps } from '../types/overlap'
 import { average, countObserved, formatCompact, formatCurrency, formatNumber, formatScore, getBuildingAddress, sumUniquePropertyMetric } from '../utils/calculations'
@@ -57,10 +57,10 @@ export default function Overview({
       }
     : null
   const kpis = [
-    { label: 'Assessed properties', value: formatNumber(propertyIds.size), icon: Building2 },
-    { label: 'BIN-identified buildings', value: geographicLoading || geographicError ? 'Unavailable' : formatNumber(binIds.size), detail: 'Distinct valid BINs from BIN-based geographic rows; proxy count', icon: Building2 },
-    { label: 'High-priority properties', value: formatNumber(highCount), icon: Leaf },
-    { label: 'Potential annual savings · confirmed-only', value: confirmedTotals ? `${formatCompact(confirmedTotals.savings)} tCO₂e/yr` : 'Unavailable', detail: confirmedTotals ? `Screened across ${emissionsCount.toLocaleString()} assessed properties` : 'Unavailable until the overlap audit and baseline are validated', icon: Leaf },
+    { label: 'Assessed properties', value: formatNumber(propertyIds.size), icon: Building2, tone: 'properties' },
+    { label: 'BIN-identified buildings', value: geographicLoading || geographicError ? 'Unavailable' : formatNumber(binIds.size), detail: 'Distinct valid BINs from BIN-based geographic rows; proxy count', icon: Building2, tone: 'buildings' },
+    { label: 'High-priority properties', value: formatNumber(highCount), icon: Leaf, tone: 'priority' },
+    { label: 'Potential annual savings · confirmed-only', value: confirmedTotals ? `${formatCompact(confirmedTotals.savings)} tCO₂e/yr` : 'Unavailable', detail: confirmedTotals ? `Screened across ${emissionsCount.toLocaleString()} assessed properties` : 'Unavailable until the overlap audit and baseline are validated', icon: Leaf, tone: 'savings' },
   ]
   const boroughs = ['Manhattan','Bronx','Brooklyn','Queens','Staten Island'].map(name => ({
     name,
@@ -76,15 +76,26 @@ export default function Overview({
 
   return (
     <>
-      <Header title="Citywide Overview" description="Heat pump adoption opportunities across New York City" actions={
-        <Link to="/explorer" className="rounded-lg bg-[#176b4d] px-4 py-2 text-sm font-semibold text-white hover:bg-[#153d32]">Explore buildings</Link>
-      } />
-      <div className="space-y-5 p-5 lg:p-8">
+      <div className="overview-content space-y-5">
+        <section className="overview-hero" aria-labelledby="overview-title">
+          <img className="overview-hero-image" src={nycSkyline} alt="New York City and Jersey City skyline viewed from Liberty Island" />
+          <div className="overview-hero-content">
+            <div className="overview-eyebrow">NEW YORK CITY · BUILDING ELECTRIFICATION</div>
+            <h1 id="overview-title" className="mt-3">Citywide Overview</h1>
+            <p className="overview-hero-description mt-3">Heat pump adoption opportunities across New York City</p>
+            <Link to="/explorer" className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#176b4d] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#153d32]">
+              Explore buildings <ArrowRight size={15} />
+            </Link>
+            <p className="overview-photo-credit">
+              Skyline: <a href="https://commons.wikimedia.org/wiki/File:New_York_and_Jersey_City_Skyline_Panorama.jpg" target="_blank" rel="noreferrer">Pierre Blaché / Wikimedia Commons</a> · CC0 1.0
+            </p>
+          </div>
+        </section>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {kpis.map(({ label, value, detail, icon: Icon }) => (
-            <div className="card p-5" key={label}>
-              <div className="flex items-center justify-between"><span className="text-sm font-medium text-[#748078]">{label}</span><div className="rounded-lg bg-[#edf5f1] p-2 text-[#176b4d]"><Icon size={18} /></div></div>
-              <div className="mt-3 text-2xl font-bold">{value}</div>
+          {kpis.map(({ label, value, detail, icon: Icon, tone }) => (
+            <div className={`card kpi-card kpi-card--${tone}`} key={label}>
+              <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium text-[#748078]">{label}</span><div className={`kpi-icon kpi-icon--${tone}`}><Icon size={18} /></div></div>
+              <div className="kpi-value mt-4 text-2xl font-bold">{value}</div>
               {detail && <div className="mt-1 text-xs text-[#748078]">{detail}</div>}
             </div>
           ))}
@@ -100,7 +111,7 @@ export default function Overview({
             <h2 className="font-bold">Priority distribution</h2>
             <p className="mb-4 text-xs text-[#748078]">Thresholds: High ≥80, Medium ≥50</p>
             <div className="h-[250px]"><ResponsiveContainer width="100%" height="100%">
-              <BarChart data={priorityData} layout="vertical"><CartesianGrid stroke="#edf1ee" horizontal={false}/><XAxis type="number" tick={{fontSize:12}}/><YAxis type="category" dataKey="name" tick={{fontSize:12}}/><Tooltip/><Bar dataKey="count" fill="#39a978" radius={[0,5,5,0]}/></BarChart>
+              <BarChart data={priorityData} layout="vertical"><CartesianGrid stroke="#edf1ee" horizontal={false}/><XAxis type="number" tick={{fontSize:12}}/><YAxis type="category" dataKey="name" tick={{fontSize:12}}/><Tooltip/><Bar dataKey="count" radius={[0,5,5,0]}>{priorityData.map(({ name }) => <Cell key={name} fill={name === 'High' ? '#38b982' : name === 'Medium' ? '#e8b65b' : '#ef817c'} />)}</Bar></BarChart>
             </ResponsiveContainer></div>
           </div>
         </div>
