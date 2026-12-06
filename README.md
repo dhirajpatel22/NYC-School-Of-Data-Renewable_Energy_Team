@@ -29,10 +29,8 @@ Supporting questions include:
 | Local Law 87 – Energy Audit Data | [NYC Open Data](https://data.cityofnewyork.us/Environment/LL87-Energy-Audit-Data/au6c-jqvf) | NYC | 2019–2024 | Integrated |
 | DOB NOW: Build – Approved Permits | [NYC Open Data](https://data.cityofnewyork.us/Housing-Development/DOB-NOW-Build-Approved-Permits/rbx6-tga4) | NYC | Historical and ongoing | Analyzed |
 | DOB Permit Issuance | [NYC Open Data](https://data.cityofnewyork.us/Housing-Development/DOB-Permit-Issuance/ipu4-2q9a/about_data) | NYC | Historical permit records | Analyzed |
-| DOB NOW: Electrical Permits | NYC Open Data | NYC | Historical and ongoing | Analyzed |
 | Clean Air Tracking System (CATS) Permits | [NYC Open Data](https://data.cityofnewyork.us/Environment/Clean-Air-Tracking-System-CATS-Permits/f4rp-2kvy) | NYC | Historical and ongoing | Analyzed |
 | Primary Land Use Tax Lot Output (PLUTO) | [NYC Open Data](https://data.cityofnewyork.us/City-Government/Primary-Land-Use-Tax-Lot-Output-PLUTO-/64uk-42ks) | NYC | Periodic releases | Integrated |
-| Building Centroid Points (BUILDING_P) | NYC GIS | NYC | Periodic releases | Integrated |
 
 **Dataset applications:**
 
